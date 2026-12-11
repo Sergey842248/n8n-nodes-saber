@@ -40,3 +40,6 @@ export class SaberOcrApi implements ICredentialType {
 		},
 	];
 }
+
+// n8n's package loader resolves the exported constructor by the credential file's basename (`saberOcrApi`).
+export { SaberOcrApi as saberOcrApi };

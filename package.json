@@ -1,6 +1,6 @@
 {
   "name": "n8n-nodes-saber",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "n8n community node for Saber handwriting notes stored on your own Nextcloud: decrypts them with your Saber encryption password and exports single pages, whole documents or entire folders as PDF, PNG or SBA - including linked assets - with optional OpenAI-compatible vision OCR that converts handwriting into computer text.",
   "keywords": [
     "n8n-community-node-package",
