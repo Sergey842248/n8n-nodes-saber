@@ -1,0 +1,80 @@
+{
+  "name": "n8n-nodes-saber",
+  "version": "0.1.0",
+  "description": "n8n community node for Saber handwriting notes stored on your own Nextcloud: decrypts them with your Saber encryption password and exports single pages, whole documents or entire folders as PDF, PNG or SBA - including linked assets - with optional OpenAI-compatible vision OCR that converts handwriting into computer text.",
+  "keywords": [
+    "n8n-community-node-package",
+    "n8n",
+    "saber",
+    "nextcloud",
+    "webdav",
+    "handwriting",
+    "notes",
+    "ocr",
+    "pdf",
+    "png"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/Sergey842248/n8n-nodes-saber#readme",
+  "bugs": {
+    "url": "https://github.com/Sergey842248/n8n-nodes-saber/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sergey842248/n8n-nodes-saber.git",
+    "directory": "."
+  },
+  "author": {
+    "name": "Sergey842248",
+    "email": "125195195+Sergey842248@users.noreply.github.com",
+    "url": "https://github.com/Sergey842248"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "packageManager": "npm@11.21.3",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc && gulp build",
+    "dev": "tsc --watch",
+    "prepublishOnly": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write \"**/*.{ts,js,json,md}\"",
+    "test": "npm run build && node --test test/*.test.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "nodes": [
+      "dist/nodes/Saber/Saber.node.js"
+    ],
+    "credentials": [
+      "dist/credentials/saberApi.credentials.js",
+      "dist/credentials/saberOcrApi.credentials.js"
+    ]
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "bson": "^6.10.4",
+    "fast-xml-parser": "^4.5.0",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "gulp": "^4.0.2",
+    "n8n-workflow": "^1.56.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.5.0"
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "peerDependenciesMeta": {
+    "n8n-workflow": {
+      "optional": true
+    }
+  }
+}

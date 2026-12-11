@@ -1,0 +1,486 @@
+/**
+ * High-level client for reading, decrypting, and navigating Saber notes
+ * stored on a Nextcloud server.
+ */
+import {
+	decryptConfig,
+	decryptFileBytes,
+	decryptPathHex,
+	SaberCryptoError,
+	type SaberKeyMaterial,
+} from '../crypto';
+import { WebDavClient, type DavCredential, type DavEntry } from '../webdav';
+import {
+	allPages,
+	extractLinkedReferences,
+	parseNote,
+	type LinkedReference,
+	type SaberNote,
+} from './note';
+import type { AssetMap } from './render';
+
+export const SABER_ROOT_DIR = 'Saber';
+export const SABER_CONFIG_PATH = `${SABER_ROOT_DIR}/config.sbc`;
+
+export interface RemoteNoteIndexEntry {
+	/** Extension-less local path, e.g. `/School/Math` or `/Note`. */
+	notePath: string;
+	/** Full local path with extension, e.g. `/School/Math.sbn2`. */
+	localPath: string;
+	/** Folder path, e.g. `/School` or `/`. */
+	folder: string;
+	/** File name without extension, e.g. `Math`. */
+	name: string;
+	/** `.sbn2` or `.sbn`. */
+	extension: '.sbn2' | '.sbn';
+	/** Remote WebDAV path, e.g. `Saber/<hex>.sbe`. */
+	remotePath: string;
+	size?: number;
+	lastModified?: Date;
+	/** Sidecar asset files keyed by integer index (`<localPath>.0`, etc.). */
+	assetRemotePaths: Map<number, { localPath: string; remotePath: string }>;
+	/** Optional external PDF path (`<localPath>.pdf`). */
+	externalPdfRemotePath?: { localPath: string; remotePath: string };
+}
+
+export interface RemoteIndex {
+	notes: RemoteNoteIndexEntry[];
+	/** Map from local path (e.g. `/School/Math.sbn2.pdf`) -> DavEntry. */
+	allFilesByLocalPath: Map<string, DavEntry>;
+	/** Sorted unique folder paths (always includes `/`). */
+	folders: string[];
+}
+
+export interface LoadedNote {
+	entry: RemoteNoteIndexEntry;
+	note: SaberNote;
+	assets: AssetMap;
+	externalPdfs: Map<string, Buffer>;
+}
+
+export interface RawLinkedAsset {
+	displayName: string;
+	mime: string;
+	extension: string;
+	data: Buffer;
+}
+
+export interface ResolvedLinkedItem {
+	ref: LinkedReference;
+	linkedFrom: string;
+	/** Present when `ref.kind === 'noteLink'` and the target note exists. */
+	loadedNote?: LoadedNote;
+	/** Raw underlying file(s) extracted from a linked note or external PDF. */
+	rawFiles: RawLinkedAsset[];
+}
+
+export interface ListNotesOptions {
+	folderPath?: string;
+	recursive?: boolean;
+	includeArchived?: boolean;
+	includeLinked?: boolean;
+}
+
+function normalizeLocalPath(p: string): string {
+	const cleaned = '/' + p.replace(/\\/g, '/').replace(/^\/+/, '').replace(/\/+$/, '');
+	return cleaned === '' ? '/' : cleaned;
+}
+
+export function normalizeFolderPath(folder: string | undefined): string {
+	if (!folder || folder.trim() === '' || folder.trim() === '/') return '/';
+	return normalizeLocalPath(folder.trim());
+}
+
+function parentFolderOf(localPath: string): string {
+	const norm = normalizeLocalPath(localPath);
+	const idx = norm.lastIndexOf('/');
+	if (idx <= 0) return '/';
+	return norm.slice(0, idx);
+}
+
+function hasPathSegment(localPath: string, segmentName: string): boolean {
+	return localPath.split('/').some((seg) => seg === segmentName);
+}
+
+function mimeForFilename(name: string): { mime: string; extension: string } {
+	const lower = name.toLowerCase();
+	if (lower.endsWith('.pdf')) return { mime: 'application/pdf', extension: 'pdf' };
+	if (lower.endsWith('.png')) return { mime: 'image/png', extension: 'png' };
+	if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+		return { mime: 'image/jpeg', extension: 'jpg' };
+	}
+	if (lower.endsWith('.svg')) return { mime: 'image/svg+xml', extension: 'svg' };
+	if (lower.endsWith('.webp')) return { mime: 'image/webp', extension: 'webp' };
+	if (lower.endsWith('.gif')) return { mime: 'image/gif', extension: 'gif' };
+	return { mime: 'application/octet-stream', extension: 'bin' };
+}
+
+export class SaberClient {
+	public readonly dav: WebDavClient;
+	private keyMaterial: SaberKeyMaterial | null = null;
+	private cachedIndex: RemoteIndex | null = null;
+
+	constructor(
+		davCred: DavCredential,
+		private readonly encryptionPassword: string,
+	) {
+		this.dav = new WebDavClient(davCred);
+	}
+
+	/** Fetch `Saber/config.sbc` and verify the Saber encryption password. */
+	async authenticate(): Promise<SaberKeyMaterial> {
+		if (this.keyMaterial) return this.keyMaterial;
+
+		let configBuf: Buffer;
+		try {
+			configBuf = await this.dav.get(SABER_CONFIG_PATH);
+		} catch (err) {
+			throw new Error(
+				`Could not download "${SABER_CONFIG_PATH}" from Nextcloud. Make sure Saber sync has been initialized and the Nextcloud URL/credentials are correct. (${(err as Error).message})`,
+			);
+		}
+
+		const configJson = configBuf.toString('utf8');
+		this.keyMaterial = decryptConfig(configJson, this.encryptionPassword);
+		return this.keyMaterial;
+	}
+
+	/** List and decrypt all remote file paths in `Saber/`. */
+	async getIndex(forceRefresh = false): Promise<RemoteIndex> {
+		if (this.cachedIndex && !forceRefresh) return this.cachedIndex;
+		const km = await this.authenticate();
+
+		const entries = await this.dav.listRecursive(SABER_ROOT_DIR);
+		const allFilesByLocalPath = new Map<string, DavEntry>();
+		const noteMap = new Map<string, RemoteNoteIndexEntry>();
+		const sidecars: Array<{ localPath: string; entry: DavEntry }> = [];
+		const folderSet = new Set<string>(['/']);
+
+		for (const entry of entries) {
+			if (entry.isCollection) continue;
+			if (!entry.name.endsWith('.sbe')) continue;
+			// Saber represents remotely deleted files as 0-byte placeholders
+			if (entry.size !== undefined && entry.size <= 0) continue;
+
+			const hex = entry.name.slice(0, -4);
+			let localPath: string;
+			try {
+				localPath = normalizeLocalPath(decryptPathHex(hex, km.passwordKey, km.iv));
+			} catch (err) {
+				if (err instanceof SaberCryptoError) continue;
+				continue;
+			}
+
+			allFilesByLocalPath.set(localPath, entry);
+
+			const lower = localPath.toLowerCase();
+			if (lower.endsWith('.sbn2') || lower.endsWith('.sbn')) {
+				const ext: '.sbn2' | '.sbn' = lower.endsWith('.sbn2') ? '.sbn2' : '.sbn';
+				const notePath = localPath.slice(0, -ext.length);
+				const folder = parentFolderOf(localPath);
+				const name = notePath.split('/').pop() ?? notePath;
+
+				// Track folder hierarchy
+				let cur = folder;
+				while (cur && cur !== '/') {
+					folderSet.add(cur);
+					cur = parentFolderOf(cur);
+				}
+
+				// Prefer `.sbn2` over `.sbn` if both exist for the same base path
+				const existing = noteMap.get(notePath);
+				if (!existing || (existing.extension === '.sbn' && ext === '.sbn2')) {
+					noteMap.set(notePath, {
+						notePath,
+						localPath,
+						folder,
+						name,
+						extension: ext,
+						remotePath: entry.path,
+						size: entry.size,
+						lastModified: entry.lastModified,
+						assetRemotePaths: new Map(),
+					});
+				}
+			} else {
+				sidecars.push({ localPath, entry });
+			}
+		}
+
+		// Attach sidecar assets (`<localPath>.0`, ...) and external PDFs (`<localPath>.pdf`)
+		for (const { localPath, entry } of sidecars) {
+			const assetMatch = /^(.+\.sbn2?)\.(\d+)$/i.exec(localPath);
+			if (assetMatch) {
+				const ownerLocal = assetMatch[1];
+				const idx = Number(assetMatch[2]);
+				const ownerBase = ownerLocal.replace(/\.sbn2?$/i, '');
+				const noteEntry = noteMap.get(ownerBase);
+				if (noteEntry && noteEntry.localPath.toLowerCase() === ownerLocal.toLowerCase()) {
+					noteEntry.assetRemotePaths.set(idx, { localPath, remotePath: entry.path });
+				}
+				continue;
+			}
+
+			const pdfMatch = /^(.+\.sbn2?)\.pdf$/i.exec(localPath);
+			if (pdfMatch) {
+				const ownerLocal = pdfMatch[1];
+				const ownerBase = ownerLocal.replace(/\.sbn2?$/i, '');
+				const noteEntry = noteMap.get(ownerBase);
+				if (noteEntry && noteEntry.localPath.toLowerCase() === ownerLocal.toLowerCase()) {
+					noteEntry.externalPdfRemotePath = { localPath, remotePath: entry.path };
+				}
+			}
+		}
+
+		const notes = [...noteMap.values()].sort((a, b) => a.notePath.localeCompare(b.notePath));
+		const folders = [...folderSet].sort((a, b) => a.localeCompare(b));
+
+		this.cachedIndex = { notes, allFilesByLocalPath, folders };
+		return this.cachedIndex;
+	}
+
+	/** List decrypted folders inside Saber. */
+	async listFolders(options: { includeArchived?: boolean; includeLinked?: boolean } = {}): Promise<string[]> {
+		const idx = await this.getIndex();
+		return idx.folders.filter((folder) => {
+			if (!options.includeArchived && hasPathSegment(folder, 'Archived')) return false;
+			if (!options.includeLinked && hasPathSegment(folder, 'Linked')) return false;
+			return true;
+		});
+	}
+
+	/** List notes, optionally scoped to a folder and filtered for Archived/Linked folders. */
+	async listNotes(options: ListNotesOptions = {}): Promise<RemoteNoteIndexEntry[]> {
+		const idx = await this.getIndex();
+		const targetFolder = normalizeFolderPath(options.folderPath);
+		const recursive = options.recursive ?? true;
+
+		return idx.notes.filter((note) => {
+			if (!options.includeArchived && hasPathSegment(note.folder, 'Archived')) return false;
+			if (!options.includeLinked && hasPathSegment(note.folder, 'Linked')) return false;
+
+			if (targetFolder === '/') {
+				return recursive ? true : note.folder === '/';
+			}
+			if (recursive) {
+				return note.folder === targetFolder || note.folder.startsWith(`${targetFolder}/`);
+			}
+			return note.folder === targetFolder;
+		});
+	}
+
+	/** Find a note entry by extension-less path, full path, or relative path. */
+	async findNote(pathInput: string): Promise<RemoteNoteIndexEntry> {
+		const idx = await this.getIndex();
+		const norm = normalizeLocalPath(pathInput.trim());
+		const base = norm.replace(/\.sbn2?$/i, '');
+
+		const exact =
+			idx.notes.find((n) => n.localPath === norm) ??
+			idx.notes.find((n) => n.notePath === base) ??
+			idx.notes.find((n) => n.notePath.toLowerCase() === base.toLowerCase());
+
+		if (!exact) {
+			throw new Error(`Saber note "${pathInput}" was not found on Nextcloud.`);
+		}
+		return exact;
+	}
+
+	/** Download and decrypt an arbitrary remote file by its decrypted local path. */
+	async downloadDecryptedFile(localPath: string, remotePath?: string): Promise<Buffer> {
+		const km = await this.authenticate();
+		let rPath = remotePath;
+		if (!rPath) {
+			const idx = await this.getIndex();
+			const found = idx.allFilesByLocalPath.get(normalizeLocalPath(localPath));
+			if (!found) {
+				throw new Error(`Referenced file "${localPath}" was not found on Nextcloud.`);
+			}
+			rPath = found.path;
+		}
+		const encBytes = await this.dav.get(rPath);
+		return decryptFileBytes(encBytes, localPath, km.passwordKey, km.iv);
+	}
+
+	/** Download and decrypt a Saber note along with its sidecar assets and external PDFs. */
+	async loadNote(noteOrPath: RemoteNoteIndexEntry | string): Promise<LoadedNote> {
+		const entry = typeof noteOrPath === 'string' ? await this.findNote(noteOrPath) : noteOrPath;
+		const noteBytes = await this.downloadDecryptedFile(entry.localPath, entry.remotePath);
+		if (noteBytes.length === 0) {
+			throw new Error(`Saber note "${entry.localPath}" is empty or deleted on Nextcloud.`);
+		}
+		const note = parseNote(noteBytes, entry.localPath);
+
+		const assets: AssetMap = new Map();
+		const assetEntries = [...entry.assetRemotePaths.entries()].sort((a, b) => a[0] - b[0]);
+		await Promise.all(
+			assetEntries.map(async ([assetIdx, info]) => {
+				const data = await this.downloadDecryptedFile(info.localPath, info.remotePath);
+				assets.set(assetIdx, { data, mime: 'application/octet-stream' });
+			}),
+		);
+
+		// Download any external PDFs referenced by pages (`epdf` + `epath`)
+		const externalPdfs = new Map<string, Buffer>();
+		const extPdfPaths = new Set<string>();
+		for (const page of allPages(note)) {
+			const imgs = [...(page.backgroundImage ? [page.backgroundImage] : []), ...page.images];
+			for (const img of imgs) {
+				if (img.isExternalPdf && img.externalPdfPath) {
+					extPdfPaths.add(normalizeLocalPath(img.externalPdfPath));
+				}
+			}
+		}
+		if (entry.externalPdfRemotePath && extPdfPaths.size === 0) {
+			// Also check if any pdf image uses externalPdfRemotePath implicitly
+			for (const page of allPages(note)) {
+				const imgs = [...(page.backgroundImage ? [page.backgroundImage] : []), ...page.images];
+				if (imgs.some((im) => im.isExternalPdf)) {
+					extPdfPaths.add(entry.externalPdfRemotePath.localPath);
+				}
+			}
+		}
+
+		const idx = await this.getIndex();
+		await Promise.all(
+			[...extPdfPaths].map(async (epath) => {
+				const davEntry = idx.allFilesByLocalPath.get(epath);
+				if (!davEntry) return;
+				const pdfBuf = await this.downloadDecryptedFile(epath, davEntry.path);
+				externalPdfs.set(epath, pdfBuf);
+				// Also key by raw un-normalized path if needed
+				if (epath !== `/${epath.replace(/^\/+/, '')}`) {
+					externalPdfs.set(epath.replace(/^\/+/, ''), pdfBuf);
+				}
+			}),
+		);
+
+		// Ensure SaberImage.externalPdfPath lookups match normalized paths too
+		for (const page of allPages(note)) {
+			const imgs = [...(page.backgroundImage ? [page.backgroundImage] : []), ...page.images];
+			for (const img of imgs) {
+				if (img.isExternalPdf && img.externalPdfPath) {
+					const norm = normalizeLocalPath(img.externalPdfPath);
+					const buf = externalPdfs.get(norm);
+					if (buf && !externalPdfs.has(img.externalPdfPath)) {
+						externalPdfs.set(img.externalPdfPath, buf);
+					}
+				}
+			}
+		}
+
+		return { entry, note, assets, externalPdfs };
+	}
+
+	/**
+	 * Recursively resolve all linked notes (`.link` cards) and external PDFs
+	 * referenced on the specified pages of `loaded`.
+	 */
+	async resolveLinkedFiles(
+		loaded: LoadedNote,
+		pageIndices?: number[],
+		visited = new Set<string>(),
+	): Promise<ResolvedLinkedItem[]> {
+		visited.add(loaded.entry.notePath);
+		const refs = extractLinkedReferences(loaded.note, pageIndices);
+		const results: ResolvedLinkedItem[] = [];
+
+		for (const ref of refs) {
+			if (ref.kind === 'externalPdf') {
+				const norm = normalizeLocalPath(ref.targetPath);
+				let pdfBytes = loaded.externalPdfs.get(ref.targetPath) ?? loaded.externalPdfs.get(norm);
+				if (!pdfBytes) {
+					try {
+						pdfBytes = await this.downloadDecryptedFile(norm);
+					} catch {
+						pdfBytes = undefined;
+					}
+				}
+				results.push({
+					ref,
+					linkedFrom: loaded.entry.localPath,
+					rawFiles: pdfBytes
+						? [
+								{
+									displayName: ref.displayName.endsWith('.pdf')
+										? ref.displayName
+										: `${ref.displayName}.pdf`,
+									mime: 'application/pdf',
+									extension: 'pdf',
+									data: pdfBytes,
+								},
+							]
+						: [],
+				});
+				continue;
+			}
+
+			// ref.kind === 'noteLink'
+			const targetBase = normalizeLocalPath(ref.targetPath).replace(/\.sbn2?$/i, '');
+			if (visited.has(targetBase)) continue;
+
+			let targetLoaded: LoadedNote | undefined;
+			try {
+				targetLoaded = await this.loadNote(targetBase);
+			} catch {
+				// Linked note might have been deleted on Nextcloud; skip gracefully
+				continue;
+			}
+
+			const rawFiles = extractRawFilesFromLinkedNote(targetLoaded, ref.displayName);
+			results.push({
+				ref,
+				linkedFrom: loaded.entry.localPath,
+				loadedNote: targetLoaded,
+				rawFiles,
+			});
+
+			// Recurse into nested links inside the linked note
+			const nested = await this.resolveLinkedFiles(targetLoaded, undefined, visited);
+			results.push(...nested);
+		}
+
+		return results;
+	}
+}
+
+/**
+ * Extract the underlying original PDF/image embedded inside a linked Saber note
+ * (created by Saber's "Link file" action).
+ */
+function extractRawFilesFromLinkedNote(
+	loaded: LoadedNote,
+	preferredName: string,
+): RawLinkedAsset[] {
+	const out: RawLinkedAsset[] = [];
+	const seenBufs = new Set<Buffer>();
+	const baseMimeInfo = mimeForFilename(preferredName);
+
+	for (const page of allPages(loaded.note)) {
+		const imgs = [...(page.backgroundImage ? [page.backgroundImage] : []), ...page.images];
+		for (const img of imgs) {
+			if (img.kind === 'link') continue;
+			let data: Buffer | undefined = img.inline;
+			if (!data && img.isExternalPdf && img.externalPdfPath) {
+				data =
+					loaded.externalPdfs.get(img.externalPdfPath) ??
+					loaded.externalPdfs.get(normalizeLocalPath(img.externalPdfPath));
+			}
+			if (!data && img.assetIndex !== undefined) {
+				data = loaded.assets.get(img.assetIndex)?.data;
+			}
+			if (!data || seenBufs.has(data)) continue;
+			seenBufs.add(data);
+
+			const extFromImg = img.ext.replace(/^\./, '').toLowerCase() || baseMimeInfo.extension;
+			const hasMatchingExt = preferredName.toLowerCase().endsWith(`.${extFromImg}`);
+			const displayName = hasMatchingExt
+				? preferredName
+				: `${preferredName.replace(/\.[^.]+$/, '')}.${extFromImg}`;
+			const { mime, extension } = mimeForFilename(displayName);
+			out.push({ displayName, mime, extension, data });
+		}
+	}
+
+	return out;
+}
