@@ -226,7 +226,7 @@ export async function exportNoteToPdf(
 ): Promise<Buffer> {
 	const pdfDoc = await PDFDocument.create();
 	if (options.title) pdfDoc.setTitle(options.title);
-	pdfDoc.setCreator('n8n-nodes-saber');
+	pdfDoc.setCreator('n8n-nodes-xsaber');
 
 	const fontCache = new Map<StandardFonts, PDFFont>();
 	const getFont = async (bold?: boolean, italic?: boolean, mono?: boolean): Promise<PDFFont> => {

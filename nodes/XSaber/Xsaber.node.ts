@@ -36,14 +36,14 @@ type OutputFormat = 'pdf' | 'png' | 'sba';
 type LinkedFilesMode = 'sameFormat' | 'original' | 'both';
 type OcrTarget = 'all' | 'selectedPages' | 'selectedDocuments';
 
-interface SaberApiCredentials {
+interface XsaberApiCredentials {
 	nextcloudUrl: string;
 	username: string;
 	password: string;
 	encryptionPassword: string;
 }
 
-interface SaberOcrCredentials {
+interface XsaberOcrCredentials {
 	baseUrl: string;
 	apiKey?: string;
 	organization?: string;
@@ -82,7 +82,7 @@ function matchesDocumentFilter(entry: RemoteNoteIndexEntry, filterSpec: string):
 	});
 }
 
-function toDavCred(cred: SaberApiCredentials): DavCredential {
+function toDavCred(cred: XsaberApiCredentials): DavCredential {
 	return {
 		baseUrl: cred.nextcloudUrl,
 		username: cred.username,
@@ -90,30 +90,30 @@ function toDavCred(cred: SaberApiCredentials): DavCredential {
 	};
 }
 
-export class Saber implements INodeType {
+export class Xsaber implements INodeType {
 	description: INodeTypeDescription = {
-		displayName: 'Saber',
-		name: 'saber',
-		icon: 'file:Saber.svg',
+		displayName: 'xSaber',
+		name: 'xsaber',
+		icon: 'file:Xsaber.svg',
 		group: ['transform'],
 		version: 1,
 		subtitle:
 			'={{$parameter["scope"] + " · " + $parameter["outputFormat"].toUpperCase() + ($parameter["enableOcr"] ? " + OCR" : "")}}',
 		description:
-			'Pull and decrypt Saber handwritten notes from Nextcloud (single pages, whole documents, or entire folders) as PDF, PNG, or SBA with linked files and optional AI Vision OCR',
+			'Pull and decrypt xSaber handwritten notes from Nextcloud (single pages, whole documents, or entire folders) as PDF, PNG, or SBA with linked files and optional AI Vision OCR',
 		defaults: {
-			name: 'Saber',
+			name: 'xSaber',
 		},
 		inputs: [NodeConnectionTypes.Main],
 		outputs: [NodeConnectionTypes.Main],
 		credentials: [
 			{
-				name: 'saberApi',
+				name: 'xsaberApi',
 				required: true,
-				testedBy: 'saberApiConnectionTest',
+				testedBy: 'xsaberApiConnectionTest',
 			},
 			{
-				name: 'saberOcrApi',
+				name: 'xsaberOcrApi',
 				required: true,
 				displayOptions: {
 					show: {
@@ -133,17 +133,17 @@ export class Saber implements INodeType {
 					{
 						name: 'Single Page',
 						value: 'page',
-						description: 'Export a single page from one Saber note',
+						description: 'Export a single page from one xSaber note',
 					},
 					{
 						name: 'Whole Document',
 						value: 'document',
-						description: 'Export an entire Saber note document (or selected pages)',
+						description: 'Export an entire xSaber note document (or selected pages)',
 					},
 					{
 						name: 'Folder (All Documents)',
 						value: 'folder',
-						description: 'Export all Saber documents in a Nextcloud folder',
+						description: 'Export all xSaber documents in a Nextcloud folder',
 					},
 				],
 			},
@@ -153,7 +153,7 @@ export class Saber implements INodeType {
 				type: 'resourceLocator',
 				default: { mode: 'list', value: '' },
 				required: true,
-				description: 'The Saber note to pull and decrypt from Nextcloud',
+				description: 'The xSaber note to pull and decrypt from Nextcloud',
 				displayOptions: {
 					show: {
 						scope: ['page', 'document'],
@@ -164,7 +164,7 @@ export class Saber implements INodeType {
 						displayName: 'From List',
 						name: 'list',
 						type: 'list',
-						placeholder: 'Select a Saber note...',
+						placeholder: 'Select an xSaber note...',
 						typeOptions: {
 							searchListMethod: 'listNotes',
 							searchable: true,
@@ -184,7 +184,7 @@ export class Saber implements INodeType {
 				type: 'resourceLocator',
 				default: { mode: 'list', value: '/' },
 				required: true,
-				description: 'The Saber folder whose documents should be exported',
+				description: 'The xSaber folder whose documents should be exported',
 				displayOptions: {
 					show: {
 						scope: ['folder'],
@@ -254,7 +254,7 @@ export class Saber implements INodeType {
 						value: 'png',
 					},
 					{
-						name: 'SBA (.sba, Saber Archive)',
+						name: 'SBA (.sba, Legacy Saber Archive)',
 						value: 'sba',
 					},
 				],
@@ -282,7 +282,7 @@ export class Saber implements INodeType {
 					{
 						name: 'Export Linked Notes in Selected Format',
 						value: 'sameFormat',
-						description: 'Render linked Saber notes as PDF, PNG, or SBA',
+						description: 'Render linked xSaber notes as PDF, PNG, or SBA',
 					},
 					{
 						name: 'Original Linked File(s) Only',
@@ -426,7 +426,7 @@ export class Saber implements INodeType {
 						name: 'includeArchived',
 						type: 'boolean',
 						default: false,
-						description: 'Whether to include notes inside Saber "Archived" folders',
+						description: 'Whether to include notes inside xSaber "Archived" folders',
 					},
 					{
 						displayName: 'Include Linked Folder Notes Directly (Folder Scope)',
@@ -457,7 +457,7 @@ export class Saber implements INodeType {
 						type: 'boolean',
 						default: true,
 						description:
-							'Whether to also run Vision OCR on linked Saber notes when OCR is enabled',
+							'Whether to also run Vision OCR on linked xSaber notes when OCR is enabled',
 					},
 					{
 						displayName: 'OCR Max Tokens',
@@ -511,15 +511,15 @@ export class Saber implements INodeType {
 
 	methods = {
 		credentialTest: {
-			async saberApiConnectionTest(
+			async xsaberApiConnectionTest(
 				this: ICredentialTestFunctions,
 				credential: ICredentialsDecrypted<ICredentialDataDecryptedObject>,
 			): Promise<INodeCredentialTestResult> {
-				const data = credential.data as unknown as SaberApiCredentials;
+				const data = credential.data as unknown as XsaberApiCredentials;
 				if (!data?.nextcloudUrl || !data?.username || !data?.password || !data?.encryptionPassword) {
 					return {
 						status: 'Error',
-						message: 'Nextcloud URL, username, password, and Saber encryption password are required.',
+						message: 'Nextcloud URL, username, password, and xSaber encryption password are required.',
 					};
 				}
 				try {
@@ -527,7 +527,7 @@ export class Saber implements INodeType {
 					await client.authenticate();
 					return {
 						status: 'OK',
-						message: 'Connected to Nextcloud WebDAV and verified Saber encryption password.',
+						message: 'Connected to Nextcloud WebDAV and verified xSaber encryption password.',
 					};
 				} catch (err) {
 					return {
@@ -542,7 +542,7 @@ export class Saber implements INodeType {
 				this: ILoadOptionsFunctions,
 				filter?: string,
 			): Promise<INodeListSearchResult> {
-				const cred = (await this.getCredentials('saberApi')) as unknown as SaberApiCredentials;
+				const cred = (await this.getCredentials('xsaberApi')) as unknown as XsaberApiCredentials;
 				const client = new SaberClient(toDavCred(cred), cred.encryptionPassword);
 				const notes = await client.listNotes({
 					folderPath: '/',
@@ -570,7 +570,7 @@ export class Saber implements INodeType {
 				this: ILoadOptionsFunctions,
 				filter?: string,
 			): Promise<INodeListSearchResult> {
-				const cred = (await this.getCredentials('saberApi')) as unknown as SaberApiCredentials;
+				const cred = (await this.getCredentials('xsaberApi')) as unknown as XsaberApiCredentials;
 				const client = new SaberClient(toDavCred(cred), cred.encryptionPassword);
 				const folders = await client.listFolders({
 					includeArchived: true,
@@ -595,14 +595,14 @@ export class Saber implements INodeType {
 
 		for (let itemIndex = 0; itemIndex < items.length; itemIndex++) {
 			try {
-				const saberCred = (await this.getCredentials(
-					'saberApi',
+				const xsaberCred = (await this.getCredentials(
+					'xsaberApi',
 					itemIndex,
-				)) as unknown as SaberApiCredentials;
-				const cacheKey = `${saberCred.nextcloudUrl}\0${saberCred.username}\0${saberCred.password}\0${saberCred.encryptionPassword}`;
+				)) as unknown as XsaberApiCredentials;
+				const cacheKey = `${xsaberCred.nextcloudUrl}\0${xsaberCred.username}\0${xsaberCred.password}\0${xsaberCred.encryptionPassword}`;
 				let client = clientCache.get(cacheKey);
 				if (!client) {
-					client = new SaberClient(toDavCred(saberCred), saberCred.encryptionPassword);
+					client = new SaberClient(toDavCred(xsaberCred), xsaberCred.encryptionPassword);
 					clientCache.set(cacheKey, client);
 				}
 
@@ -643,7 +643,7 @@ export class Saber implements INodeType {
 						? options.ocrMaxTokens
 						: undefined;
 
-				let ocrCred: SaberOcrCredentials | undefined;
+				let ocrCred: XsaberOcrCredentials | undefined;
 				let ocrModel = '';
 				let ocrTarget: OcrTarget = 'all';
 				let ocrPageRange = '';
@@ -653,9 +653,9 @@ export class Saber implements INodeType {
 
 				if (enableOcr) {
 					ocrCred = (await this.getCredentials(
-						'saberOcrApi',
+						'xsaberOcrApi',
 						itemIndex,
-					)) as unknown as SaberOcrCredentials;
+					)) as unknown as XsaberOcrCredentials;
 					ocrModel = (this.getNodeParameter('ocrModel', itemIndex) as string).trim();
 					if (!ocrModel) {
 						throw new NodeOperationError(

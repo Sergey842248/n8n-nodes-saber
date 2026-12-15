@@ -1,11 +1,12 @@
 {
-  "name": "n8n-nodes-saber",
+  "name": "n8n-nodes-xsaber",
   "version": "0.1.1",
-  "description": "n8n community node for Saber handwriting notes stored on your own Nextcloud: decrypts them with your Saber encryption password and exports single pages, whole documents or entire folders as PDF, PNG or SBA - including linked assets - with optional OpenAI-compatible vision OCR that converts handwriting into computer text.",
+  "description": "n8n community node for xSaber handwriting notes stored on your own Nextcloud: reads xSb (.xsb) and legacy Saber (.sba) notes, decrypts them with your xSaber encryption password and exports single pages, whole documents or entire folders as PDF, PNG or SBA - including linked assets - with optional OpenAI-compatible vision OCR that converts handwriting into computer text.",
   "keywords": [
     "n8n-community-node-package",
     "n8n",
-    "saber",
+    "xsaber",
+    "xsb",
     "nextcloud",
     "webdav",
     "handwriting",
@@ -15,13 +16,13 @@
     "png"
   ],
   "license": "MIT",
-  "homepage": "https://github.com/Sergey842248/n8n-nodes-saber#readme",
+  "homepage": "https://github.com/Sergey842248/n8n-nodes-xsaber#readme",
   "bugs": {
-    "url": "https://github.com/Sergey842248/n8n-nodes-saber/issues"
+    "url": "https://github.com/Sergey842248/n8n-nodes-xsaber/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Sergey842248/n8n-nodes-saber.git",
+    "url": "https://github.com/Sergey842248/n8n-nodes-xsaber.git",
     "directory": "."
   },
   "author": {
@@ -49,11 +50,11 @@
   "n8n": {
     "n8nNodesApiVersion": 1,
     "nodes": [
-      "dist/nodes/Saber/Saber.node.js"
+      "dist/nodes/XSaber/Xsaber.node.js"
     ],
     "credentials": [
-      "dist/credentials/saberApi.credentials.js",
-      "dist/credentials/saberOcrApi.credentials.js"
+      "dist/credentials/xsaberApi.credentials.js",
+      "dist/credentials/xsaberOcrApi.credentials.js"
     ]
   },
   "dependencies": {

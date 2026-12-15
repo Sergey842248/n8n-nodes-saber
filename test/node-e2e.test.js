@@ -5,7 +5,7 @@ const { randomBytes } = require('node:crypto');
 const { BSON } = require('bson');
 const { PDFDocument } = require('pdf-lib');
 
-const { Saber } = require('../dist/nodes/Saber/Saber.node');
+const { Xsaber } = require('../dist/nodes/XSaber/Xsaber.node');
 const {
 	derivePasswordKey,
 	aesSicEncrypt,
@@ -293,7 +293,7 @@ function makeExecuteContext(params, env) {
 	return {
 		getInputData: () => [{ json: {} }],
 		getCredentials: async (name) => {
-			if (name === 'saberApi') {
+			if (name === 'xsaberApi') {
 				return {
 					nextcloudUrl: env.davUrl,
 					username: env.ncUser,
@@ -301,7 +301,7 @@ function makeExecuteContext(params, env) {
 					encryptionPassword: env.encPass,
 				};
 			}
-			if (name === 'saberOcrApi') {
+			if (name === 'xsaberOcrApi') {
 				return {
 					baseUrl: env.ocrUrl,
 					apiKey: 'sk-test-123',
@@ -310,7 +310,7 @@ function makeExecuteContext(params, env) {
 			throw new Error(`Unknown credential ${name}`);
 		},
 		getNodeParameter: (name, _idx, fallback) => (name in params ? params[name] : fallback),
-		getNode: () => ({ name: 'Saber' }),
+		getNode: () => ({ name: 'xSaber' }),
 		continueOnFail: () => false,
 		helpers: {
 			prepareBinaryData: async (buf, fileName, mimeType) => ({
@@ -323,13 +323,13 @@ function makeExecuteContext(params, env) {
 	};
 }
 
-test('Saber n8n node end-to-end: auth test, listSearch, scopes, formats, linked files, and OCR', async () => {
+test('xSaber n8n node end-to-end: auth test, listSearch, scopes, formats, linked files, and OCR', async () => {
 	const env = await setupMockServers();
-	const node = new Saber();
+	const node = new Xsaber();
 
 	try {
 		// 1. Credential test
-		const okRes = await node.methods.credentialTest.saberApiConnectionTest.call(
+		const okRes = await node.methods.credentialTest.xsaberApiConnectionTest.call(
 			{},
 			{
 				data: {
@@ -342,7 +342,7 @@ test('Saber n8n node end-to-end: auth test, listSearch, scopes, formats, linked 
 		);
 		assert.equal(okRes.status, 'OK');
 
-		const badRes = await node.methods.credentialTest.saberApiConnectionTest.call(
+		const badRes = await node.methods.credentialTest.xsaberApiConnectionTest.call(
 			{},
 			{
 				data: {

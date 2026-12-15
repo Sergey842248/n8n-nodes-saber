@@ -4,11 +4,13 @@ import type { ICredentialType, INodeProperties } from 'n8n-workflow';
  * Any OpenAI-compatible endpoint that exposes a vision-capable model,
  * e.g. OpenAI, Azure OpenAI (compatible mode), Ollama, LM Studio,
  * vLLM, llama.cpp, OpenRouter, Together, Groq, ...
+ *
+ * Used by the xSaber node to convert handwritten notes into computer text.
  */
-export class SaberOcrApi implements ICredentialType {
-	name = 'saberOcrApi';
+export class XsaberOcrApi implements ICredentialType {
+	name = 'xsaberOcrApi';
 
-	displayName = 'OpenAI-Compatible Vision API';
+	displayName = 'xSaber OCR API';
 
 	documentationUrl = 'https://platform.openai.com/docs/guides/vision';
 
@@ -41,5 +43,5 @@ export class SaberOcrApi implements ICredentialType {
 	];
 }
 
-// n8n's package loader resolves the exported constructor by the credential file's basename (`saberOcrApi`).
-export { SaberOcrApi as saberOcrApi };
+// n8n's package loader resolves the exported constructor by the credential file's basename (`xsaberOcrApi`).
+export { XsaberOcrApi as xsaberOcrApi };

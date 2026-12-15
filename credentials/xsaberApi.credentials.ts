@@ -1,19 +1,19 @@
 import type { IAuthenticateGeneric, ICredentialType, INodeProperties } from 'n8n-workflow';
 
 /**
- * Connection to the Nextcloud instance that hosts your Saber notes,
- * plus the Saber *encryption* password used to encrypt them.
+ * Connection to the Nextcloud instance that hosts your xSaber notes,
+ * plus the xSaber *encryption* password used to encrypt them.
  *
- * Saber uses a dual-password system:
+ * xSaber uses a dual-password system:
  *  - the Nextcloud password only guards the WebDAV connection
  *  - the encryption password is what actually protects the notes
  */
-export class SaberApi implements ICredentialType {
-	name = 'saberApi';
+export class XsaberApi implements ICredentialType {
+	name = 'xsaberApi';
 
-	displayName = 'Saber API';
+	displayName = 'xSaber API';
 
-	documentationUrl = 'https://github.com/Sergey842248/n8n-nodes-saber';
+	documentationUrl = 'https://github.com/Sergey842248/n8n-nodes-xsaber';
 
 	properties: INodeProperties[] = [
 		{
@@ -42,13 +42,13 @@ export class SaberApi implements ICredentialType {
 			hint: 'Your Nextcloud password, or (recommended) an app password created in Nextcloud → Settings → Security.',
 		},
 		{
-			displayName: 'Saber Encryption Password',
+			displayName: 'xSaber Encryption Password',
 			name: 'encryptionPassword',
 			type: 'string',
 			typeOptions: { password: true },
 			default: '',
 			required: true,
-			hint: 'The encryption password you chose the first time you logged into Saber. It is NOT your Nextcloud password. Without it the notes cannot be decrypted.',
+			hint: 'The encryption password you chose the first time you logged into xSaber. It is NOT your Nextcloud password. Without it the notes cannot be decrypted.',
 		},
 	];
 
@@ -63,5 +63,5 @@ export class SaberApi implements ICredentialType {
 	};
 }
 
-// n8n's package loader resolves the exported constructor by the credential file's basename (`saberApi`).
-export { SaberApi as saberApi };
+// n8n's package loader resolves the exported constructor by the credential file's basename (`xsaberApi`).
+export { XsaberApi as xsaberApi };
